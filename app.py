@@ -1968,6 +1968,7 @@ def _card_image_src(image_url: Any) -> str:
 
 
 def _render_card(product: dict[str, Any]) -> str:
+    """Tarjeta de producto: foto 4/5 + 3 líneas (tienda, título, precio+similitud)."""
     name = html.escape(_clean_text(product.get("name")), quote=True)
     store = html.escape(_clean_text(product.get("store")), quote=True)
     url = html.escape(_safe_url(product.get("url")), quote=True)
@@ -1975,24 +1976,16 @@ def _render_card(product: dict[str, Any]) -> str:
 
     color = _clean_text(product.get("color"))
     sku = _clean_text(product.get("sku"))
-    meta_parts: list[str] = []
+    tip_parts = [_clean_text(product.get("name"))]
     if color:
-        meta_parts.append(color)
+        tip_parts.append(color)
     if sku:
-        meta_parts.append(f"Ref. {sku}")
-    meta_line = " · ".join(meta_parts)
-    meta_html = (
-        f'<div class="ff-meta-line" title="{html.escape(meta_line, quote=True)}">'
-        f"{html.escape(meta_line)}</div>"
-        if meta_line
-        else '<div class="ff-meta-line">Moda hombre</div>'
-    )
+        tip_parts.append(f"Ref. {sku}")
+    tip = html.escape(" · ".join(tip_parts), quote=True)
 
     similarity = product.get("similarity")
     if similarity is None:
-        sim_html = (
-            '<span class="ff-sim ff-sim-na" title="Sin puntuación de similitud">—</span>'
-        )
+        sim_html = '<span class="ff-sim" title="Sin puntuación de similitud">—</span>'
     else:
         raw = float(similarity)
         pct = max(0.0, min(1.0, raw)) * 100.0
@@ -2008,33 +2001,28 @@ def _render_card(product: dict[str, Any]) -> str:
             'loading="lazy" decoding="async" referrerpolicy="no-referrer">'
         )
     else:
-        media_inner = '<div class="ff-noimg">Sin imagen</div>'
+        media_inner = '<span class="ff-noimg">Sin imagen</span>'
 
-    if not url:
-        link_html = '<span class="ff-link ff-link-disabled">Enlace no disponible</span>'
-        media_open = '<div class="ff-media">'
-        media_close = "</div>"
-    else:
-        link_html = (
-            f'<a class="ff-link" href="{url}" target="_blank" '
-            f'rel="noopener noreferrer">Ver en {store} ↗</a>'
-        )
-        media_open = (
+    if url:
+        media_html = (
             f'<a class="ff-media" href="{url}" target="_blank" '
-            'rel="noopener noreferrer" aria-label="Abrir en la tienda">'
+            f'rel="noopener noreferrer" aria-label="{name}">{media_inner}</a>'
         )
-        media_close = "</a>"
+        name_html = (
+            f'<a class="ff-name" href="{url}" target="_blank" '
+            f'rel="noopener noreferrer" title="{tip}">{name}</a>'
+        )
+    else:
+        media_html = f'<div class="ff-media">{media_inner}</div>'
+        name_html = f'<span class="ff-name" title="{tip}">{name}</span>'
 
     return (
         '<article class="ff-card">'
-        f"{media_open}{media_inner}"
-        f'<span class="ff-store">{store}</span>{sim_html}{media_close}'
-        '<div class="ff-info">'
-        f'<div class="ff-name" title="{name}">{name}</div>'
-        f"{meta_html}"
-        '<div class="ff-bottom">'
-        f'<span class="ff-price">{price}</span>{link_html}'
-        "</div>"
+        f"{media_html}"
+        '<div class="ff-lines">'
+        f'<span class="ff-store">{store}</span>'
+        f"{name_html}"
+        f'<div class="ff-priceline"><span class="ff-price">{price}</span>{sim_html}</div>'
         "</div>"
         "</article>"
     )
@@ -2061,11 +2049,11 @@ def _render_view(
     if not products:
         fail_count = sum(1 for s in statuses if s.get("state") == "fail")
         return (
-            '<div class="ff-empty-state ff-error">'
-            "<h3>Sin resultados en vivo</h3>"
-            "<p>No se han encontrado prendas de hombre para esta búsqueda. "
+            '<div class="ff-empty">'
+            "<h2>Sin resultados en vivo</h2>"
+            "<p>No hay prendas de hombre para esta consulta. "
             "Prueba con otra prenda, marca, color o referencia.</p>"
-            f'<p class="ff-empty-note">Consulta: «{html.escape(query or base_query)}» · '
+            f'<p class="ff-note">Consulta: «{html.escape(query or base_query)}» · '
             f"{len(statuses) - fail_count} de {len(statuses)} tiendas respondieron.</p>"
             "</div>"
         )
@@ -2073,8 +2061,8 @@ def _render_view(
     selected = {selected_stores} if isinstance(selected_stores, str) else set(selected_stores or [])
     if not selected:
         return (
-            '<div class="ff-empty-state">'
-            "<h3>Selecciona al menos una tienda</h3>"
+            '<div class="ff-empty">'
+            "<h2>Selecciona al menos una tienda</h2>"
             "<p>Marca una o varias tiendas en el filtro para ver resultados.</p>"
             "</div>"
         )
@@ -2084,11 +2072,11 @@ def _render_view(
         limit = _parse_max_price(max_price)
         limit_text = f" de {html.escape(_fmt_eur(limit))}" if limit is not None else ""
         return (
-            '<div class="ff-empty-state">'
-            "<h3>Ningún resultado con estos filtros</h3>"
+            '<div class="ff-empty">'
+            "<h2>Ningún resultado con estos filtros</h2>"
             f"<p>Hay {len(products)} resultados en la búsqueda, pero ninguno cumple "
             f"las tiendas seleccionadas y el precio máximo{limit_text}.</p>"
-            '<p class="ff-empty-note">Sube el precio máximo o marca más tiendas para verlos.</p>'
+            '<p class="ff-note">Sube el precio máximo o marca más tiendas.</p>'
             "</div>"
         )
 
@@ -2104,62 +2092,69 @@ def _render_view(
 
     mode_label = _MODE_TEXT.get(mode, mode)
     query_label = query or "solo foto"
-    shown_text = f"Mostrando {len(visible)} de {len(filtered)} coincidencias"
+    shown_text = f"Mostrando {len(visible)} de {len(filtered)}"
     if len(filtered) != len(products):
         shown_text += f" (filtradas de {len(products)})"
     summary = (
         f"{shown_text} · {mode_label} · «{html.escape(query_label)}» · "
-        f"{html.escape(sim_label)} · {float(elapsed):.1f} s"
+        f"{html.escape(sim_label)} · {float(elapsed):.1f} s · en vivo"
     )
     cards = "".join(_render_card(product) for product in visible)
     return (
-        '<div class="ff-results-bar">'
-        "<div>"
-        f'<h2>Resultados <span class="ff-total">{len(filtered)}</span></h2>'
-        f'<p class="ff-sub">{summary}</p>'
-        "</div>"
-        '<span class="ff-live-chip"><span class="ff-dot"></span>En directo</span>'
+        '<div class="ff-results-head">'
+        f'<h2>Resultados <span class="ff-count">{len(filtered)}</span></h2>'
+        f'<p class="ff-results-sub">{summary}</p>'
         "</div>"
         f'<div class="ff-grid">{cards}</div>'
     )
 
 
 def _render_status(statuses: list[dict[str, Any]] | None, elapsed: float | None = None, searched: bool = False) -> str:
-    badges: list[str] = []
+    """Estado de las tiendas en una línea + desplegable «Ver tiendas»."""
+    rows: list[str] = []
     if not statuses:
+        summary = f"0/{len(STORE_NAMES)} tiendas · Sin consulta todavía"
         for store in STORE_NAMES:
-            badges.append(
-                f'<span class="ff-badge ff-idle"><b>{html.escape(store)}</b> en espera</span>'
+            rows.append(
+                f'<div class="ff-store-row"><span>{html.escape(store)}</span>'
+                '<span class="ff-store-val">En espera</span></div>'
             )
-        note = "Se consultarán al pulsar «Buscar en vivo»"
     else:
+        responded = 0
+        total_products = 0
         for status in statuses:
             store = html.escape(_clean_text(status.get("store")))
             state = status.get("state")
             if state == "ok":
-                label = f"{int(status.get('count') or 0)}"
-                badges.append(
-                    f'<span class="ff-badge ff-ok" title="Resultados recibidos en directo">'
-                    f"<b>{store}</b> · {label}</span>"
+                count = int(status.get("count") or 0)
+                responded += 1
+                total_products += count
+                rows.append(
+                    f'<div class="ff-store-row"><span>{store}</span>'
+                    f'<span class="ff-store-val">{count}</span></div>'
                 )
             elif state == "empty":
-                badges.append(
-                    f'<span class="ff-badge ff-empty" title="La tienda respondió sin resultados">'
-                    f"<b>{store}</b> · 0 resultados</span>"
+                responded += 1
+                rows.append(
+                    f'<div class="ff-store-row"><span>{store}</span>'
+                    '<span class="ff-store-val">0</span></div>'
                 )
             else:
                 detail = html.escape(_clean_text(status.get("detail")) or "sin acceso")
-                badges.append(
-                    f'<span class="ff-badge ff-fail" title="{detail}">'
-                    f"<b>{store}</b> · {detail}</span>"
+                rows.append(
+                    f'<div class="ff-store-row ff-fail"><span>{store}</span>'
+                    f'<span class="ff-store-val">{detail}</span></div>'
                 )
         elapsed_text = f" · {float(elapsed):.1f} s" if elapsed is not None else ""
-        note = f"Resultados por tienda · consulta en vivo{elapsed_text}"
+        summary = (
+            f"{responded}/{len(statuses)} tiendas · {total_products} prendas{elapsed_text}"
+        )
     return (
-        '<div class="ff-status">'
-        f'<div class="ff-status-head"><span>Estado de las tiendas</span>'
-        f'<span class="ff-status-note">{note}</span></div>'
-        f'<div class="ff-badges">{"".join(badges)}</div>'
+        '<div class="ff-status-line">'
+        f'<span class="ff-status-summary">{summary}</span>'
+        '<details class="ff-stores"><summary>Ver tiendas</summary>'
+        f'<div class="ff-store-list">{"".join(rows)}</div>'
+        "</details>"
         "</div>"
     )
 
@@ -2170,25 +2165,20 @@ def _render_initial_status() -> str:
 
 def _render_welcome() -> str:
     return (
-        '<div class="ff-empty-state ff-welcome">'
-        '<div class="ff-kicker">Búsqueda en vivo</div>'
-        "<h3>Encuentra tu próxima prenda en las tiendas</h3>"
-        "<p>Sube una foto de referencia y/o escribe lo que buscas: prenda, marca, "
-        "color, categoría o referencia de producto. Consultaremos las tiendas "
-        "en el momento y ordenaremos los resultados por similitud o precio.</p>"
-        '<div class="ff-steps">'
-        '<span><b>1</b> Foto y/o texto</span>'
-        '<span><b>2</b> Filtra por tienda y precio</span>'
-        '<span><b>3</b> Compra en la tienda</span>'
-        "</div>"
+        '<div class="ff-empty">'
+        "<h2>Busca en 10 tiendas a la vez</h2>"
+        "<p>Sube una foto o escribe qué prenda buscas: «camisa blanca», "
+        "«pantalón negro», una marca o una referencia como «Zara 07200350». "
+        "Las tiendas se consultan en el momento y los resultados se ordenan "
+        "por similitud visual o de texto.</p>"
         "</div>"
     )
 
 
 def _render_error(message: str) -> str:
     return (
-        '<div class="ff-empty-state ff-error">'
-        "<h3>No se pudo completar la búsqueda</h3>"
+        '<div class="ff-empty ff-empty-error">'
+        "<h2>No se pudo completar la búsqueda</h2>"
         f"<p>{html.escape(message)}</p>"
         "</div>"
     )
@@ -2317,270 +2307,553 @@ def apply_view_event(
     return _render_view(state, selected_stores, max_price, sort_order)
 
 
+def _render_pending() -> tuple[str, str]:
+    """Estado de carga: skeletons con el mismo formato que la rejilla (sin CLS)."""
+    cards = "".join(
+        '<article class="ff-card ff-skel" aria-hidden="true">'
+        '<div class="ff-skel-media"></div>'
+        '<div class="ff-lines">'
+        '<div class="ff-skel-bar" style="width: 38%"></div>'
+        '<div class="ff-skel-bar" style="width: 88%"></div>'
+        '<div class="ff-skel-bar" style="width: 52%"></div>'
+        "</div>"
+        "</article>"
+        for _ in range(8)
+    )
+    results = (
+        '<div class="ff-results-head">'
+        "<h2>Buscando</h2>"
+        '<p class="ff-results-sub">Consultando las 10 tiendas en vivo…</p>'
+        "</div>"
+        f'<div class="ff-grid">{cards}</div>'
+    )
+    status = (
+        '<div class="ff-status-line">'
+        '<span class="ff-status-summary">Consultando 10 tiendas…</span>'
+        "</div>"
+    )
+    return results, status
+
+
 # ---------------------------------------------------------------------------
 # Interfaz Gradio
 # ---------------------------------------------------------------------------
 
 THEME = gr.themes.Base(
-    primary_hue=gr.themes.colors.stone,
-    secondary_hue=gr.themes.colors.stone,
-    neutral_hue=gr.themes.colors.stone,
+    primary_hue=gr.themes.colors.slate,
+    secondary_hue=gr.themes.colors.slate,
+    neutral_hue=gr.themes.colors.slate,
+    font=[gr.themes.GoogleFont("Archivo"), "system-ui", "sans-serif"],
 ).set(
-    body_background_fill="#f6f3ee",
-    block_background_fill="#ffffff",
-    block_border_color="#e7dfd4",
-    body_text_color="#211c17",
-    block_label_text_color="#6f655b",
-    block_title_text_color="#211c17",
-    input_background_fill="#fbf9f6",
-    input_border_color="#ddd3c6",
-    button_primary_background_fill="#211c17",
-    button_primary_background_fill_hover="#3a3129",
+    body_background_fill="oklch(98.5% 0.003 250)",
+    body_background_fill_dark="oklch(98.5% 0.003 250)",
+    background_fill_primary="oklch(98.5% 0.003 250)",
+    background_fill_primary_dark="oklch(98.5% 0.003 250)",
+    background_fill_secondary="oklch(95.5% 0.005 250)",
+    background_fill_secondary_dark="oklch(95.5% 0.005 250)",
+    block_background_fill="oklch(98.5% 0.003 250)",
+    block_background_fill_dark="oklch(98.5% 0.003 250)",
+    block_border_color="oklch(88% 0.006 250)",
+    block_border_color_dark="oklch(88% 0.006 250)",
+    body_text_color="oklch(18% 0.008 250)",
+    body_text_color_dark="oklch(18% 0.008 250)",
+    body_text_color_subdued="oklch(44% 0.010 250)",
+    body_text_color_subdued_dark="oklch(44% 0.010 250)",
+    block_info_text_color="oklch(44% 0.010 250)",
+    block_info_text_color_dark="oklch(44% 0.010 250)",
+    block_label_background_fill="transparent",
+    block_label_background_fill_dark="transparent",
+    block_label_border_color="transparent",
+    block_label_border_color_dark="transparent",
+    block_label_text_color="oklch(44% 0.010 250)",
+    block_label_text_color_dark="oklch(44% 0.010 250)",
+    block_title_background_fill="transparent",
+    block_title_background_fill_dark="transparent",
+    block_title_text_color="oklch(44% 0.010 250)",
+    block_title_text_color_dark="oklch(44% 0.010 250)",
+    input_background_fill="oklch(98.5% 0.003 250)",
+    input_background_fill_dark="oklch(98.5% 0.003 250)",
+    input_background_fill_focus="#ffffff",
+    input_background_fill_focus_dark="#ffffff",
+    input_background_fill_hover="oklch(95.5% 0.005 250)",
+    input_background_fill_hover_dark="oklch(95.5% 0.005 250)",
+    input_border_color="oklch(88% 0.006 250)",
+    input_border_color_dark="oklch(88% 0.006 250)",
+    input_border_color_focus="oklch(32% 0.040 250)",
+    input_border_color_focus_dark="oklch(32% 0.040 250)",
+    input_placeholder_color="oklch(44% 0.010 250)",
+    input_placeholder_color_dark="oklch(44% 0.010 250)",
+    checkbox_background_color="#ffffff",
+    checkbox_background_color_dark="#ffffff",
+    checkbox_background_color_selected="oklch(18% 0.008 250)",
+    checkbox_background_color_selected_dark="oklch(18% 0.008 250)",
+    checkbox_border_color="oklch(80% 0.010 250)",
+    checkbox_border_color_dark="oklch(80% 0.010 250)",
+    checkbox_border_color_selected="oklch(18% 0.008 250)",
+    checkbox_border_color_selected_dark="oklch(18% 0.008 250)",
+    checkbox_label_background_fill="#ffffff",
+    checkbox_label_background_fill_dark="#ffffff",
+    checkbox_label_background_fill_hover="oklch(95.5% 0.005 250)",
+    checkbox_label_background_fill_hover_dark="oklch(95.5% 0.005 250)",
+    checkbox_label_background_fill_selected="oklch(18% 0.008 250)",
+    checkbox_label_background_fill_selected_dark="oklch(18% 0.008 250)",
+    checkbox_label_border_color="oklch(88% 0.006 250)",
+    checkbox_label_border_color_dark="oklch(88% 0.006 250)",
+    checkbox_label_border_color_selected="oklch(18% 0.008 250)",
+    checkbox_label_border_color_selected_dark="oklch(18% 0.008 250)",
+    checkbox_label_text_color="oklch(18% 0.008 250)",
+    checkbox_label_text_color_dark="oklch(18% 0.008 250)",
+    checkbox_label_text_color_selected="#ffffff",
+    checkbox_label_text_color_selected_dark="#ffffff",
+    button_primary_background_fill="oklch(32% 0.040 250)",
+    button_primary_background_fill_dark="oklch(32% 0.040 250)",
+    button_primary_background_fill_hover="oklch(28% 0.040 250)",
+    button_primary_background_fill_hover_dark="oklch(28% 0.040 250)",
     button_primary_text_color="#ffffff",
-    button_primary_border_color="#211c17",
-    border_color_primary="#e7dfd4",
-    shadow_drop="0 10px 30px rgba(45, 35, 25, 0.06)",
+    button_primary_text_color_dark="#ffffff",
+    button_primary_border_color="oklch(32% 0.040 250)",
+    button_primary_border_color_dark="oklch(32% 0.040 250)",
+    button_secondary_background_fill="oklch(95.5% 0.005 250)",
+    button_secondary_background_fill_dark="oklch(95.5% 0.005 250)",
+    button_secondary_text_color="oklch(18% 0.008 250)",
+    button_secondary_text_color_dark="oklch(18% 0.008 250)",
+    border_color_primary="oklch(88% 0.006 250)",
+    border_color_primary_dark="oklch(88% 0.006 250)",
+    shadow_drop="none",
+    shadow_drop_lg="none",
 )
 
+HEAD = """
+<meta name="color-scheme" content="light">
+<script>
+(() => {
+  try {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("__theme") !== "light") {
+      url.searchParams.set("__theme", "light");
+      window.history.replaceState(window.history.state, "", url.toString());
+    }
+  } catch (e) {}
+  const forceLight = () => {
+    for (const el of [document.documentElement, document.body]) {
+      if (el) {
+        el.classList.remove("dark");
+        el.style.colorScheme = "light";
+      }
+    }
+  };
+  forceLight();
+  document.addEventListener("DOMContentLoaded", () => {
+    forceLight();
+    const obs = new MutationObserver(forceLight);
+    obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+    if (document.body) {
+      obs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+    }
+  });
+})();
+</script>
+"""
+
+FORCE_LIGHT_JS = """
+() => {
+  const clearDark = () => {
+    for (const el of [document.documentElement, document.body]) {
+      if (el) {
+        el.classList.remove("dark");
+        el.style.colorScheme = "light";
+        el.style.backgroundColor = "oklch(98.5% 0.003 250)";
+        el.style.color = "oklch(18% 0.008 250)";
+      }
+    }
+  };
+  clearDark();
+  const obs = new MutationObserver(clearDark);
+  obs.observe(document.documentElement, { attributes: true, attributeFilter: ["class"] });
+  if (document.body) {
+    obs.observe(document.body, { attributes: true, attributeFilter: ["class"] });
+  }
+}
+"""
+
 CSS = """
+/* Tokens de DESIGN.md · tema claro fijo, sin modo oscuro automático */
+:root,
+html,
+body,
+gradio-app,
+.gradio-container,
+.dark,
+.dark body,
+.dark .gradio-container {
+  color-scheme: light !important;
+  --bg: oklch(98.5% 0.003 250);
+  --surface: oklch(95.5% 0.005 250);
+  --ink: oklch(18% 0.008 250);
+  --muted: oklch(44% 0.010 250);
+  --line: oklch(88% 0.006 250);
+  --accent: oklch(32% 0.040 250);
+  --accent-hover: oklch(28% 0.040 250);
+  --error: oklch(42% 0.070 30);
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --body-background-fill: oklch(98.5% 0.003 250) !important;
+  --body-text-color: oklch(18% 0.008 250) !important;
+  --body-text-color-subdued: oklch(44% 0.010 250) !important;
+  --background-fill-primary: oklch(98.5% 0.003 250) !important;
+  --background-fill-secondary: oklch(95.5% 0.005 250) !important;
+  --block-background-fill: oklch(98.5% 0.003 250) !important;
+  --block-border-color: oklch(88% 0.006 250) !important;
+  --block-label-background-fill: transparent !important;
+  --block-label-text-color: oklch(44% 0.010 250) !important;
+  --block-title-text-color: oklch(44% 0.010 250) !important;
+  --input-background-fill: oklch(98.5% 0.003 250) !important;
+  --input-border-color: oklch(88% 0.006 250) !important;
+  --checkbox-background-color: #ffffff !important;
+  --checkbox-background-color-selected: oklch(18% 0.008 250) !important;
+  --checkbox-border-color: oklch(80% 0.010 250) !important;
+  --checkbox-border-color-selected: oklch(18% 0.008 250) !important;
+  --checkbox-label-background-fill: #ffffff !important;
+  --checkbox-label-background-fill-hover: oklch(95.5% 0.005 250) !important;
+  --checkbox-label-background-fill-selected: oklch(18% 0.008 250) !important;
+  --checkbox-label-border-color: oklch(88% 0.006 250) !important;
+  --checkbox-label-border-color-selected: oklch(18% 0.008 250) !important;
+  --checkbox-label-text-color: oklch(18% 0.008 250) !important;
+  --checkbox-label-text-color-selected: #ffffff !important;
+}
+html,
+body,
+gradio-app {
+  min-height: 100%;
+  background: var(--bg) !important;
+  background-color: var(--bg) !important;
+  color: var(--ink) !important;
+}
+@media (prefers-color-scheme: dark) {
+  html,
+  body,
+  gradio-app,
+  .gradio-container {
+    background: var(--bg) !important;
+    background-color: var(--bg) !important;
+    color: var(--ink) !important;
+  }
+}
 .gradio-container {
   width: 100% !important;
-  max-width: 1180px !important;
+  max-width: 1240px !important;
   margin: 0 auto !important;
-  padding: 28px 22px 40px !important;
-  background: #f6f3ee !important;
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif !important;
+  padding: 0 24px 64px !important;
+  background: var(--bg) !important;
+  background-color: var(--bg) !important;
+  color: var(--ink) !important;
+  font-family: "Archivo", system-ui, sans-serif !important;
 }
 .gradio-container .main, .gradio-container .wrap { background: transparent !important; }
 .gradio-container .main { padding-left: 0 !important; padding-right: 0 !important; }
 .gradio-container .main > .wrap { padding-left: 0 !important; padding-right: 0 !important; }
 footer { display: none !important; }
 
-/* Cabecera */
-.ff-header { padding: 12px 4px 24px; text-align: center; }
+/* Barra superior fija: marca + búsqueda horizontal compacta */
+.ff-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 80;
+  margin: 0 -24px;
+  padding: 10px 24px 8px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--line);
+  gap: 0 !important;
+}
+.ff-topbar .block,
+.ff-topbar .form,
+.ff-topbar .panel {
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+}
+.ff-searchrow { gap: 10px !important; align-items: end !important; }
+.ff-brand-col { padding: 0 4px 8px 0 !important; min-width: 128px; }
 .ff-brand {
   margin: 0;
-  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
-  font-size: clamp(42px, 6vw, 64px);
-  line-height: 1;
-  letter-spacing: -0.035em;
-  font-weight: 500;
-  color: #211c17;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
+  color: var(--ink);
+  white-space: nowrap;
 }
-.ff-brand span { font-style: italic; color: #8b6f56; }
-.ff-tagline { margin: 14px auto 0; max-width: 680px; font-size: 17px; color: #5d5349; }
-.ff-meta {
-  display: inline-block;
-  margin: 14px 0 0;
-  padding: 5px 12px;
-  border: 1px solid #e2d8cb;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.55);
-  font-size: 12px;
-  letter-spacing: 0.02em;
-  color: #7b6f63;
+.ff-brand-sub {
+  margin: 1px 0 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  white-space: nowrap;
 }
-
-/* Panel de búsqueda */
-.ff-panel {
-  max-width: 1040px !important;
-  margin: 0 auto !important;
-  background: #ffffff !important;
-  border: 1px solid #e7dfd4 !important;
-  border-radius: 24px !important;
-  padding: 20px 22px 22px !important;
-  box-shadow: 0 18px 50px rgba(50, 38, 25, 0.07) !important;
-  gap: 16px !important;
-}
-.ff-panel-row { gap: 20px !important; align-items: stretch !important; }
-.ff-panel .block, .ff-panel .form { background: transparent !important; }
-.ff-panel .block { padding: 0 !important; border: none !important; box-shadow: none !important; }
+.ff-photo-col { min-width: 96px; }
+.ff-cta-col { padding-bottom: 0 !important; }
 
 #ff-photo {
-  background: #faf7f2 !important;
-  border: 1px dashed #d8ccbd !important;
-  border-radius: 16px !important;
-  min-height: 252px !important;
+  background: var(--bg) !important;
+  border: 1px dashed var(--line) !important;
+  border-radius: 8px !important;
   overflow: hidden;
+  color: var(--muted) !important;
 }
-#ff-photo > div, #ff-photo .image-container { border-radius: 16px !important; }
+#ff-photo .image-container,
+#ff-photo > div {
+  background: var(--bg) !important;
+  border-radius: 8px !important;
+  color: var(--muted) !important;
+}
+#ff-photo button { color: var(--ink) !important; background: transparent !important; }
 #ff-photo img { object-fit: contain !important; }
-#ff-photo label span { color: #6f655b !important; font-size: 13px !important; }
+#ff-photo label span,
+#ff-photo [data-testid="block-label"] span {
+  background: transparent !important;
+  color: var(--muted) !important;
+  font-size: 12px !important;
+}
 
 #ff-query {
-  background: #fbf9f6 !important;
-  border: 1px solid #ddd3c6 !important;
-  border-radius: 14px !important;
-  box-shadow: none !important;
-}
-#ff-query textarea, #ff-query input {
-  box-sizing: border-box !important;
-  min-height: 50px !important;
-  padding: 13px 15px !important;
   background: transparent !important;
-  color: #211c17 !important;
-  font-size: 16px !important;
-  line-height: 1.45 !important;
-}
-#ff-query label span { color: #6f655b !important; font-size: 13px !important; }
-
-#ff-max-price, #ff-sort {
-  background: #fbf9f6 !important;
-  border: 1px solid #e3dacd !important;
-  border-radius: 14px !important;
-  padding: 8px 12px 10px !important;
+  border: none !important;
   box-shadow: none !important;
+  padding: 0 !important;
 }
-#ff-max-price input { font-size: 15px !important; font-weight: 600 !important; }
-#ff-sort label { font-size: 13px !important; }
-#ff-sort .wrap { gap: 4px 12px !important; }
+#ff-query textarea,
+#ff-query input {
+  box-sizing: border-box !important;
+  min-height: 44px !important;
+  padding: 11px 13px !important;
+  background: #ffffff !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: var(--ink) !important;
+  font-size: 16px !important;
+  line-height: 1.4 !important;
+}
+#ff-query textarea:focus,
+#ff-query input:focus { border-color: var(--accent) !important; }
+#ff-query textarea::placeholder,
+#ff-query input::placeholder { color: var(--muted) !important; }
+#ff-query label span,
+#ff-query [data-testid="block-label"] span {
+  background: transparent !important;
+  color: var(--muted) !important;
+  font-size: 12px !important;
+}
 
-.ff-store-filter { margin-top: 2px !important; }
-.ff-store-filter > label span, .ff-store-filter label > span {
-  color: #6f655b !important;
-  font-size: 13px !important;
-  font-weight: 600 !important;
+/* Barra de filtros con chips de alto contraste */
+.ff-filterrow { margin-top: 6px !important; gap: 4px 22px !important; align-items: start !important; }
+#ff-max-price { min-width: 150px; }
+#ff-max-price label,
+#ff-max-price label span,
+#ff-max-price [data-testid="block-label"],
+#ff-max-price [data-testid="block-label"] span,
+#ff-max-price .info,
+#ff-max-price [data-testid="block-info"],
+#ff-sort > label,
+#ff-sort > label span,
+#ff-sort legend,
+#ff-sort legend span,
+.ff-store-filter > label,
+.ff-store-filter > label span,
+.ff-store-filter legend,
+.ff-store-filter legend span {
+  background: transparent !important;
+  color: var(--muted) !important;
+  font-size: 12px !important;
+  font-weight: 500 !important;
 }
-.ff-store-filter .wrap { gap: 6px 14px !important; }
-.ff-store-filter label {
-  font-size: 13px !important;
-  color: #3f372f !important;
-  padding: 2px 0 !important;
-  margin-right: 0 !important;
+#ff-max-price .info,
+#ff-max-price [data-testid="block-info"] { font-size: 11px !important; }
+#ff-max-price input,
+#ff-max-price input[type="number"] {
+  box-sizing: border-box !important;
+  min-height: 38px !important;
+  padding: 7px 10px !important;
+  background: #ffffff !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 8px !important;
+  box-shadow: none !important;
+  color: var(--ink) !important;
+  font-size: 16px !important;
+  font-weight: 500 !important;
+  font-variant-numeric: tabular-nums;
+  color-scheme: light !important;
 }
+#ff-max-price input:focus { border-color: var(--accent) !important; }
 
-.ff-cta {
-  margin-top: 2px !important;
+#ff-sort .wrap,
+.ff-store-filter .wrap { gap: 6px !important; }
+#ff-sort .wrap label,
+#ff-sort label:has(input[type="radio"]),
+.ff-store-filter .wrap label,
+.ff-store-filter label:has(input[type="checkbox"]) {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 5px 12px !important;
+  margin: 0 !important;
+  background: #ffffff !important;
+  border: 1px solid var(--line) !important;
   border-radius: 999px !important;
-  min-height: 46px !important;
+  font-size: 13px !important;
+  color: var(--ink) !important;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+#ff-sort .wrap label span,
+#ff-sort label:has(input[type="radio"]) span,
+.ff-store-filter .wrap label span,
+.ff-store-filter label:has(input[type="checkbox"]) span {
+  background: transparent !important;
+  color: inherit !important;
+}
+#ff-sort .wrap label.selected,
+#ff-sort label:has(input[type="radio"]:checked),
+.ff-store-filter .wrap label.selected,
+.ff-store-filter label:has(input[type="checkbox"]:checked) {
+  background: var(--ink) !important;
+  border-color: var(--ink) !important;
+  color: #ffffff !important;
+}
+#ff-sort .wrap label.selected span,
+#ff-sort label:has(input[type="radio"]:checked) span,
+.ff-store-filter .wrap label.selected span,
+.ff-store-filter label:has(input[type="checkbox"]:checked) span {
+  color: #ffffff !important;
+}
+#ff-sort .wrap label.selected input[type="radio"],
+#ff-sort label:has(input[type="radio"]:checked) input[type="radio"],
+.ff-store-filter .wrap label.selected input[type="checkbox"],
+.ff-store-filter label:has(input[type="checkbox"]:checked) input[type="checkbox"] {
+  opacity: 0;
+}
+#ff-sort input[type="radio"],
+.ff-store-filter input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+#ff-sort label:focus-within,
+.ff-store-filter label:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Botón de búsqueda */
+.ff-cta {
+  min-height: 44px !important;
+  border-radius: 8px !important;
   font-size: 15px !important;
   font-weight: 600 !important;
-  letter-spacing: 0.01em !important;
-  box-shadow: 0 10px 24px rgba(33, 28, 23, 0.16) !important;
+  letter-spacing: 0 !important;
+  box-shadow: none !important;
+  transition: background-color 150ms ease, transform 160ms var(--ease-out);
 }
-.ff-cta:hover { transform: translateY(-1px); }
+.ff-cta:active { transform: scale(0.97); }
 
-/* Estado de tiendas */
-#ff-status { max-width: 1040px; margin: 18px auto 0 !important; }
-.ff-status {
-  background: #ffffff;
-  border: 1px solid #e7dfd4;
-  border-radius: 18px;
-  padding: 14px 18px 15px;
-  box-shadow: 0 10px 28px rgba(50, 38, 25, 0.04);
-}
-.ff-status-head {
+/* Estado de tiendas: una línea + desplegable «Ver tiendas» */
+#ff-status { margin: 14px 0 0 !important; }
+.ff-status-line {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: 4px 14px;
-  margin-bottom: 10px;
+  gap: 6px 16px;
+  padding: 10px 0 12px;
+  border-bottom: 1px solid var(--line);
   font-size: 13px;
-  font-weight: 600;
-  color: #3f372f;
+  color: var(--muted);
 }
-.ff-status-note { font-size: 12px; font-weight: 400; color: #8a7d70; }
-.ff-badges { display: flex; flex-wrap: wrap; gap: 8px; }
-.ff-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid #e7dfd4;
-  background: #faf8f5;
-  font-size: 12px;
-  line-height: 1.3;
-  color: #5d5349;
-  white-space: nowrap;
+.ff-status-summary { font-variant-numeric: tabular-nums; }
+.ff-stores { position: relative; }
+.ff-stores summary {
+  list-style: none;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ink);
+  padding-bottom: 1px;
+  border-bottom: 1px solid var(--line);
+  transition: border-color 150ms ease;
 }
-.ff-badge b { font-weight: 700; }
-.ff-badge.ff-ok { background: #eef7f0; border-color: #cfe5d5; color: #265c37; }
-.ff-badge.ff-empty { background: #fbf5e8; border-color: #ecdcb9; color: #7a5a1e; }
-.ff-badge.ff-fail { background: #fff1ec; border-color: #f1d1c4; color: #8a3a1f; white-space: normal; }
-.ff-badge.ff-idle { color: #8a7d70; }
+.ff-stores summary::-webkit-details-marker { display: none; }
+.ff-stores summary:hover { border-bottom-color: var(--ink); }
+.ff-store-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 90;
+  min-width: 270px;
+  background: #ffffff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 0;
+  box-shadow: 0 12px 32px rgba(15, 18, 25, 0.10);
+}
+.ff-store-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 6px 12px;
+  font-size: 13px;
+  color: var(--ink);
+  border-bottom: 1px solid var(--line);
+}
+.ff-store-row:last-child { border-bottom: none; }
+.ff-store-val {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.ff-store-row.ff-fail .ff-store-val { color: var(--error); }
 
 /* Resultados */
-#ff-results { max-width: 1040px; margin: 22px auto 0 !important; }
-.ff-results-bar {
+#ff-results { margin: 20px 0 0 !important; }
+.ff-results-head {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 10px 18px;
-  margin: 2px 2px 16px;
+  gap: 4px 18px;
+  margin: 0 0 16px;
 }
-.ff-results-bar h2 {
+.ff-results-head h2 {
   margin: 0;
-  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
-  font-size: 32px;
-  line-height: 1.08;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+.ff-results-head .ff-count {
+  color: var(--muted);
   font-weight: 500;
-  letter-spacing: -0.02em;
-  color: #211c17;
+  font-variant-numeric: tabular-nums;
 }
-.ff-total {
-  display: inline-block;
-  margin-left: 4px;
-  padding: 2px 10px;
-  border-radius: 999px;
-  background: #ece5db;
-  color: #5d5349;
-  font-family: "Segoe UI", system-ui, sans-serif;
-  font-size: 14px;
-  font-weight: 600;
-  vertical-align: middle;
-}
-.ff-sub { margin: 7px 0 0; font-size: 13px; color: #7b6f63; }
-.ff-live-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 12px;
-  border: 1px solid #d5e5d8;
-  border-radius: 999px;
-  background: #f4faf5;
-  color: #2f6240;
-  font-size: 12px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.ff-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: #3c8b55;
-  box-shadow: 0 0 0 3px rgba(60, 139, 85, 0.14);
+.ff-results-sub {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
 }
 
+/* Rejilla: 4 columnas escritorio, 2 móvil */
 .ff-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-  gap: 18px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 26px 18px;
 }
-.ff-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  overflow: hidden;
-  background: #ffffff;
-  border: 1px solid #e7dfd4;
-  border-radius: 18px;
-  box-shadow: 0 8px 24px rgba(50, 38, 25, 0.05);
-  transition: transform 0.18s ease, box-shadow 0.18s ease;
-}
-.ff-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 0 14px 34px rgba(50, 38, 25, 0.1);
-}
+.ff-card { display: flex; flex-direction: column; min-width: 0; }
 .ff-media {
-  position: relative;
   display: block;
   width: 100%;
-  aspect-ratio: 3 / 4;
+  aspect-ratio: 4 / 5;
   overflow: hidden;
-  background: #f0ebe3;
+  background: var(--surface);
+  border-radius: 6px;
   text-decoration: none !important;
 }
 .ff-media img {
@@ -2588,237 +2861,177 @@ footer { display: none !important; }
   width: 100%;
   height: 100%;
   object-fit: cover;
-  transition: transform 0.35s ease;
+  object-position: top;
+  transition: transform 180ms var(--ease-out);
 }
-.ff-card:hover .ff-media img { transform: scale(1.025); }
 .ff-noimg {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 100%;
   height: 100%;
-  color: #a19588;
+  color: var(--muted);
   font-size: 12px;
-  letter-spacing: 0.03em;
 }
-.ff-store, .ff-sim {
-  position: absolute;
-  top: 10px;
-  z-index: 1;
-  padding: 5px 9px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.1;
-}
-.ff-store {
-  left: 10px;
-  background: rgba(255, 255, 255, 0.92);
-  color: #332b24;
-  box-shadow: 0 3px 10px rgba(30, 22, 15, 0.08);
-}
-.ff-sim {
-  right: 10px;
-  background: rgba(33, 28, 23, 0.88);
-  color: #ffffff;
-  backdrop-filter: blur(4px);
-}
-.ff-sim-na { background: rgba(255, 255, 255, 0.88); color: #8a7d70; }
-.ff-info {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  gap: 6px;
-  padding: 13px 14px 14px;
-}
+.ff-lines { display: flex; flex-direction: column; gap: 3px; margin-top: 8px; }
+.ff-store { font-size: 12px; line-height: 1.35; color: var(--muted); }
 .ff-name {
   display: -webkit-box;
   min-height: 2.7em;
   overflow: hidden;
-  color: #211c17;
-  font-size: 15px;
-  font-weight: 600;
+  color: var(--ink);
+  text-decoration: none;
+  font-size: 14px;
+  font-weight: 500;
   line-height: 1.35;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }
-.ff-meta-line {
-  overflow: hidden;
-  color: #8a7d70;
-  font-size: 12px;
-  line-height: 1.3;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ff-bottom {
+.ff-priceline {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 6px 10px;
-  margin-top: auto;
-  padding-top: 6px;
-}
-.ff-price { color: #211c17; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
-.ff-link {
-  color: #7a4b2a !important;
-  font-size: 12px;
-  font-weight: 600;
-  text-decoration: none !important;
-  white-space: nowrap;
-  border-bottom: 1px solid rgba(122, 75, 42, 0.3);
-}
-.ff-link:hover { border-bottom-color: #7a4b2a; }
-.ff-link-disabled { opacity: 0.6; }
-
-/* Estados vacíos */
-.ff-empty-state {
-  background: #ffffff;
-  border: 1px solid #e7dfd4;
-  border-radius: 22px;
-  padding: 34px 26px;
-  text-align: center;
-  box-shadow: 0 12px 34px rgba(50, 38, 25, 0.05);
-}
-.ff-empty-state h3 {
-  margin: 0 0 10px;
-  font-family: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
-  font-size: 27px;
-  line-height: 1.15;
-  font-weight: 500;
-  color: #211c17;
-}
-.ff-empty-state p { margin: 8px auto 0; max-width: 650px; color: #5d5349; font-size: 15px; line-height: 1.55; }
-.ff-empty-note { color: #8a7d70 !important; font-size: 13px !important; }
-.ff-kicker {
-  margin-bottom: 9px;
-  color: #8b6f56;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-}
-.ff-steps {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
   gap: 10px;
-  margin-top: 22px;
 }
-.ff-steps span {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 7px 12px;
-  border: 1px solid #e7dfd4;
-  border-radius: 999px;
-  background: #faf8f5;
-  color: #6f655b;
-  font-size: 12px;
+.ff-price {
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.ff-steps b {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 19px;
-  height: 19px;
-  border-radius: 50%;
-  background: #211c17;
-  color: #ffffff;
-  font-size: 11px;
-}
-.ff-error { border-color: #efc9b8; background: #fffaf7; }
-.ff-error h3 { color: #7a3118; }
-.ff-error p { color: #7a3118; }
-.ff-footer {
-  margin-top: 34px;
-  padding-top: 18px;
-  border-top: 1px solid #e3dacd;
-  color: #93877a;
-  font-size: 12px;
-  text-align: center;
-  line-height: 1.6;
+.ff-sim { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+@media (hover: hover) and (pointer: fine) {
+  .ff-card:hover .ff-media img { transform: scale(1.02); }
+  .ff-card:hover .ff-name { text-decoration: underline; text-underline-offset: 3px; }
 }
 
+/* Skeletons de carga: mismo formato de rejilla, sin saltos de layout */
+.ff-skel-media {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  border-radius: 6px;
+  background: var(--surface);
+  animation: ff-pulse 1.2s linear infinite;
+}
+.ff-skel .ff-lines { gap: 11px; }
+.ff-skel-bar {
+  height: 12px;
+  border-radius: 3px;
+  background: var(--surface);
+  animation: ff-pulse 1.2s linear infinite;
+}
+.ff-skel .ff-skel-bar:nth-child(2) { height: 34px; animation-delay: 0.12s; }
+.ff-skel .ff-skel-bar:nth-child(3) { animation-delay: 0.24s; }
+@keyframes ff-pulse { 50% { opacity: 0.55; } }
+
+/* Estados vacíos y errores */
+.ff-empty { max-width: 660px; margin: 64px 0 0; }
+.ff-empty h2 {
+  margin: 0 0 10px;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.012em;
+  color: var(--ink);
+}
+.ff-empty p { margin: 6px 0 0; font-size: 15px; line-height: 1.55; color: var(--muted); }
+.ff-empty .ff-note { font-size: 13px; }
+.ff-empty-error h2 { color: var(--error); }
+
+/* Pie */
+.ff-footer {
+  margin: 44px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ff-media img,
+  .ff-cta { transition: none; }
+  .ff-skel-media,
+  .ff-skel-bar { animation: none; }
+}
+@media (max-width: 1020px) {
+  .ff-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 860px) {
+  .ff-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 12px; }
+}
 @media (max-width: 760px) {
-  .gradio-container { padding: 20px 14px 30px !important; }
-  .ff-panel { padding: 16px !important; border-radius: 20px !important; }
-  .ff-panel-row { gap: 12px !important; }
-  .ff-tagline { font-size: 15px; }
-  .ff-grid { grid-template-columns: repeat(auto-fill, minmax(155px, 1fr)); gap: 12px; }
-  .ff-info { padding: 11px 11px 12px; gap: 5px; }
-  .ff-name { font-size: 14px; }
-  .ff-price { font-size: 15px; }
-  .ff-link { font-size: 11px; }
-  .ff-results-bar h2 { font-size: 27px; }
-  .ff-cta { width: 100%; }
-  .ff-empty-state { padding: 26px 18px; }
-  .ff-empty-state h3 { font-size: 23px; }
+  .gradio-container { padding: 0 16px 48px !important; }
+  .ff-topbar { position: static; margin: 0 -16px; padding: 10px 16px 12px; }
+  .ff-brand-sub { display: none; }
+  .ff-store-filter .wrap { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+  .ff-results-head h2 { font-size: 18px; }
+  .ff-empty { margin: 40px 0 0; }
 }
 """
 
 
 def _header_html() -> str:
+    """Marca en sentence case, un peso y un color (DESIGN.md)."""
     return (
-        '<div class="ff-header">'
-        '<h1 class="ff-brand">Fashion<span>Finder</span></h1>'
-        '<p class="ff-tagline">Moda masculina en directo en las principales tiendas de España. '
-        "Compara precios, descubre prendas similares y compra directamente en la tienda.</p>"
-        '<div class="ff-meta">Búsqueda en vivo · Precios en EUR · Enlaces directos a tienda en España</div>'
-        "</div>"
+        '<h1 class="ff-brand">FashionFinder</h1>'
+        '<p class="ff-brand-sub">Moda hombre · 10 tiendas · EUR</p>'
     )
 
 
 def build_ui() -> gr.Blocks:
     with gr.Blocks(title="FashionFinder · Moda masculina en vivo") as demo:
-        gr.HTML(_header_html())
-
-        with gr.Column(elem_classes="ff-panel"):
-            with gr.Row(elem_classes="ff-panel-row"):
-                with gr.Column(scale=4, min_width=250):
+        with gr.Column(elem_classes="ff-topbar"):
+            with gr.Row(elem_classes="ff-searchrow"):
+                with gr.Column(scale=0, min_width=128, elem_classes="ff-brand-col"):
+                    gr.HTML(_header_html())
+                with gr.Column(scale=0, min_width=96, elem_classes="ff-photo-col"):
                     photo = gr.Image(
-                        label="Foto de referencia (opcional)",
+                        label="Foto",
                         type="pil",
                         sources=["upload", "clipboard", "webcam"],
-                        height=252,
+                        height=64,
                         elem_id="ff-photo",
                     )
-                with gr.Column(scale=6, min_width=290):
+                with gr.Column(scale=6, min_width=240):
                     query = gr.Textbox(
-                        label="Prenda, marca, referencia, color o categoría",
-                        placeholder="Ej.: camisa blanca oversize, pantalón negro, Zara 07200350, E450259-000...",
+                        label="Prenda, marca o referencia",
+                        placeholder="Ej.: camisa blanca oversize, Zara 07200350, E450259-000",
                         lines=1,
                         max_lines=1,
                         max_length=300,
                         elem_id="ff-query",
                     )
-                    with gr.Row():
-                        max_price = gr.Number(
-                            label="Precio máximo (€)",
-                            value=DEFAULT_MAX_PRICE,
-                            minimum=0,
-                            maximum=5000,
-                            step=10,
-                            precision=0,
-                            info="0 = sin límite",
-                            elem_id="ff-max-price",
-                        )
-                        sort_order = gr.Radio(
-                            choices=SORT_CHOICES,
-                            value=SORT_SIM,
-                            label="Ordenar por",
-                            elem_id="ff-sort",
-                        )
+                with gr.Column(scale=0, min_width=132, elem_classes="ff-cta-col"):
+                    search_button = gr.Button(
+                        "Buscar en vivo",
+                        variant="primary",
+                        elem_classes="ff-cta",
+                    )
+            with gr.Row(elem_classes="ff-filterrow"):
+                with gr.Column(scale=2, min_width=150):
+                    max_price = gr.Number(
+                        label="Precio máximo (€)",
+                        value=DEFAULT_MAX_PRICE,
+                        minimum=0,
+                        maximum=5000,
+                        step=10,
+                        precision=0,
+                        info="0 = sin límite",
+                        elem_id="ff-max-price",
+                    )
+                with gr.Column(scale=4, min_width=300):
+                    sort_order = gr.Radio(
+                        choices=SORT_CHOICES,
+                        value=SORT_SIM,
+                        label="Ordenar por",
+                        elem_id="ff-sort",
+                    )
+                with gr.Column(scale=6, min_width=420):
                     stores = gr.CheckboxGroup(
                         choices=STORE_NAMES,
                         value=STORE_NAMES,
                         label="Tiendas",
                         elem_classes="ff-store-filter",
-                    )
-                    search_button = gr.Button(
-                        "Buscar en vivo",
-                        variant="primary",
-                        elem_classes="ff-cta",
                     )
 
         status_html = gr.HTML(_render_initial_status(), elem_id="ff-status")
@@ -2826,21 +3039,34 @@ def build_ui() -> gr.Blocks:
         view_state = gr.State(None)
 
         gr.HTML(
-            '<div class="ff-footer">Marqo FashionCLIP · '
-            f"{html.escape(DEVICE.upper())} · Similitud coseno con NumPy<br>"
-            "Precios y disponibilidad obtenidos en vivo; pueden cambiar. "
-            "Las tiendas que bloquean peticiones automatizadas se marcan como «sin acceso».</div>"
+            '<div class="ff-footer">'
+            "Precios en EUR consultados en vivo en Zara, Pull&Bear, Bershka, "
+            "Stradivarius, Lefties, Mango, Uniqlo, ASOS, Zalando y H&M; pueden cambiar. "
+            "Las tiendas que bloquean peticiones automatizadas se marcan como «sin acceso». "
+            f"Similitud: Marqo FashionCLIP · {html.escape(DEVICE.upper())}.</div>"
         )
 
         search_inputs = [photo, query, stores, max_price, sort_order]
         search_outputs = [results_html, status_html, view_state]
         search_button.click(
+            _render_pending,
+            inputs=None,
+            outputs=[results_html, status_html],
+            api_name=False,
+            show_progress="hidden",
+        ).then(
             run_search,
             inputs=search_inputs,
             outputs=search_outputs,
             api_name="buscar",
         )
         query.submit(
+            _render_pending,
+            inputs=None,
+            outputs=[results_html, status_html],
+            api_name=False,
+            show_progress="hidden",
+        ).then(
             run_search,
             inputs=search_inputs,
             outputs=search_outputs,
@@ -2877,6 +3103,8 @@ def main() -> None:
         demo.launch(
             theme=THEME,
             css=CSS,
+            head=HEAD,
+            js=FORCE_LIGHT_JS,
             server_name="127.0.0.1",
             server_port=port,
             show_error=True,

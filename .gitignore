@@ -1,2 +1,8 @@
+cd C:\Users\alfons\Projects\FashionFinder
+@'
 .venv/
 __pycache__/
+*.py[cod]
+.env
+*.log
+'@ | Set-Content -Path .gitignore -Encoding ascii
